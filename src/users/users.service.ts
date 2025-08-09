@@ -1,51 +1,68 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { User } from './user.model';
-import { CreateUserDto, UpdateUserDto } from './user.dto';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { CreateUserDto, UpdateUserDto } from './dtos/user.dto';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { User } from './entities/user.entity';
 
 @Injectable()
 export class UsersService {
-  private users: User[] = [
-    { id: '1', name: 'John Doe', email: 'john.doe@example.com' },
-    { id: '2', name: 'Jane Doe', email: 'jane.doe@example.com' },
-  ];
+  constructor(
+    @InjectRepository(User)
+    private usersRepository: Repository<User>,
+  ) {}
 
-  findAll() {
-    return this.users;
+  async findAll() {
+    const result = await this.usersRepository.find();
+    return result;
   }
 
-  findOne(id: string) {
-    const position = this.users.findIndex((user) => user.id === id);
-    if (position === -1) {
-      throw new NotFoundException(`User with id: ${id} not found`);
+  async findOne(id: number) {
+    const result = await this.usersRepository.findOne({
+      where: { id },
+      relations: ['profile', 'posts'],
+    });
+    if (!result) {
+      throw new NotFoundException(`Usuario con id: ${id} no encontrado`);
     }
-    return this.users[position];
+    return result;
   }
 
-  create(body: CreateUserDto) {
-    const newUser = {
-      ...body,
-      id: `${new Date().getTime()}`,
-    };
-    this.users.push(newUser);
-    return newUser;
+  async findProfileByUserId(id: number) {
+    const user = await this.findOne(id);
+    return user.profile;
   }
 
-  update(id: string, changes: UpdateUserDto) {
-    const position = this.users.findIndex((user) => user.id === id);
-    if (position === -1) {
-      throw new NotFoundException(`User with id: ${id} not found`);
+  async findPostsByUserId(id: number) {
+    const user = await this.findOne(id);
+    return user.posts;
+  }
+
+  async create(body: CreateUserDto) {
+    try {
+      const result = await this.usersRepository.save(body);
+      return result;
+    } catch (error) {
+      throw new BadRequestException(`Error creating user: ${error}`);
     }
-    this.users[position] = {
-      ...this.users[position],
-      ...changes,
-    };
-    return this.users[position];
   }
 
-  delete(id: string) {
-    this.users = this.users.filter((user) => user.id !== id);
-    return {
-      message: 'ok',
-    };
+  async update(id: number, changes: UpdateUserDto) {
+    try {
+      const finded = await this.findOne(id);
+      const result = this.usersRepository.merge(finded, changes);
+      await this.usersRepository.save(result);
+      return result;
+    } catch (error) {
+      throw new BadRequestException(`Error Updating: ${error}`);
+    }
+  }
+
+  async delete(id: number) {
+    try {
+      await this.usersRepository.delete(id);
+      return { message: `Deleted` };
+    } catch (error) {
+      throw new BadRequestException(`Error deleting: ${error}`);
+    }
   }
 }
